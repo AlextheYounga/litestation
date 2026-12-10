@@ -92,6 +92,7 @@ describe("SqlWorkspace", () => {
     await wrapper.get("button.danger").trigger("click");
     await vi.waitFor(() => expect(services.executeSql).toHaveBeenCalledTimes(1));
     expect(services.executeSql).toHaveBeenCalledWith({ connectionId: 1, sql: "UPDATE users SET name = 'Ada';", maxRows: 100 });
+    expect(wrapper.emitted("rows-changed")).toHaveLength(1);
     wrapper.unmount();
   });
 

@@ -1,9 +1,27 @@
 use rusqlite::{Connection, Row};
 
-use crate::error::{BackendError, INVALID_IDENTITY, INVALID_PAGINATION, QUERY_FAILED, RESULT_COLUMN_LIMIT_EXCEEDED};
+use crate::error::{
+    BackendError, COUNT_FAILED, INVALID_IDENTITY, INVALID_PAGINATION, QUERY_FAILED, RESULT_COLUMN_LIMIT_EXCEEDED,
+};
 use crate::limits::{PayloadBudget, MAX_RESULT_COLUMNS};
-use crate::model::{BrowseRow, BrowseTableResponse, RowIdentity, SqlValue, TableColumn, TableMetadata};
+use crate::model::{
+    BrowseRow, BrowseTableResponse, ExecuteSqlRequest, RowIdentity, SqlValue, TableColumn, TableMetadata,
+};
+use crate::query;
 use crate::value::from_ref;
+
+pub fn count_rows(connection: &Connection, table_name: &str) -> Result<String, BackendError> {
+    let request = ExecuteSqlRequest {
+        connection_id: 0,
+        sql: format!("SELECT COUNT(*) FROM main.{}", quote(table_name)),
+        max_rows: Some(1),
+    };
+    let response = query::execute(connection, &request)?;
+    match response.rows.first().and_then(|row| row.first()) {
+        Some(SqlValue::Integer { value }) => Ok(value.clone()),
+        _ => Err(BackendError::new(COUNT_FAILED, "SQLite did not return a row count")),
+    }
+}
 
 pub fn metadata(connection: &Connection, table_name: &str) -> Result<TableMetadata, BackendError> {
     let object_type: String = connection
@@ -204,8 +222,21 @@ mod tests {
 
     use rusqlite::Connection;
 
-    use super::{browse, metadata};
+    use super::{browse, count_rows, metadata};
     use crate::model::SqlValue;
+
+    #[test]
+    fn counts_empty_and_populated_tables_with_quoted_names() -> Result<(), Box<dyn Error>> {
+        let connection = Connection::open_in_memory()?;
+        connection.execute_batch(
+            "CREATE TABLE \"quoted\"\"table\" (value INTEGER); CREATE TABLE empty (value INTEGER); \
+             INSERT INTO \"quoted\"\"table\" VALUES (1), (2)",
+        )?;
+        assert_eq!(count_rows(&connection, "quoted\"table")?, "2");
+        assert_eq!(count_rows(&connection, "empty")?, "0");
+        assert!(count_rows(&connection, "missing").is_err());
+        Ok(())
+    }
 
     #[test]
     fn describes_primary_keys_rowids_without_rowid_and_paginates() -> Result<(), Box<dyn Error>> {

@@ -17,6 +17,7 @@ pub const SQL_TOO_LARGE: &str = "sql_too_large";
 pub const INVALID_PATH: &str = "invalid_path";
 pub const DESTINATION_EXISTS: &str = "destination_exists";
 pub const DATABASE_OPEN_FAILED: &str = "database_open_failed";
+pub const COUNT_FAILED: &str = "count_failed";
 pub const SQL_BLOCK_COMMENT_START: &[u8] = b"/*";
 pub const SQL_BLOCK_COMMENT_END: &[u8] = b"*/";
 pub const SQL_BEGIN: &str = "BEGIN";

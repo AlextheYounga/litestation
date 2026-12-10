@@ -41,7 +41,7 @@ const props = defineProps<{
   tableName: string;
   indexes: SchemaItem[];
 }>();
-const emit = defineEmits<{ "busy-change": [busy: boolean] }>();
+const emit = defineEmits<{ "busy-change": [busy: boolean]; "rows-changed": [] }>();
 
 const PAGE_SIZE = 100;
 const page = ref<BrowseTableResponse | null>(null);
@@ -206,6 +206,7 @@ async function mutate(
   try {
     await action();
     if (!active || context !== tableKey.value) return;
+    emit("rows-changed");
     done();
     await load(offset);
   } catch (cause) {

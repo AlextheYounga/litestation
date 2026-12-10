@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::path::PathBuf;
 use std::sync::{Mutex, PoisonError};
 
 use rusqlite::Connection;
@@ -9,6 +10,7 @@ use crate::model::OpenDatabaseResponse;
 
 struct StoredDatabase {
     connection: Connection,
+    path: PathBuf,
 }
 
 #[derive(Default)]
@@ -36,7 +38,7 @@ impl DatabaseState {
                 .map_or_else(|| opened.path.to_string_lossy().into_owned(), |name| name.to_string_lossy().into_owned()),
             schema: opened.schema,
         };
-        let stored = StoredDatabase { connection: opened.connection };
+        let stored = StoredDatabase { connection: opened.connection, path: opened.path };
         self.connections.lock().map_err(lock_error)?.insert(id, stored);
         Ok(response)
     }
@@ -49,6 +51,14 @@ impl DatabaseState {
         } else {
             Err(BackendError::new("connection_not_found", "Database connection was not found"))
         }
+    }
+
+    pub fn path(&self, id: u64) -> Result<PathBuf, BackendError> {
+        let connections = self.connections.lock().map_err(lock_error)?;
+        let database = connections
+            .get(&id)
+            .ok_or_else(|| BackendError::new("connection_not_found", "Database connection was not found"))?;
+        Ok(database.path.clone())
     }
 
     pub fn with_database<T>(

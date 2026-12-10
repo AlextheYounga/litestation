@@ -24,6 +24,7 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{
   "schema-changed": [];
+  "rows-changed": [];
   "busy-change": [busy: boolean];
   "update:modelValue": [value: string];
 }>();
@@ -113,6 +114,7 @@ async function executeAll(): Promise<void> {
   const commands = statements(props.modelValue);
   let completed = 0;
   let changedSchema = false;
+  let executed = false;
   running.value = true;
   result.value = null;
   error.value = "";
@@ -128,6 +130,7 @@ async function executeAll(): Promise<void> {
         });
         if (!isCurrent(token, connectionId)) return;
         result.value = response;
+        executed = true;
         changedSchema ||= response.schemaChanged;
         completed += 1;
       } catch (cause) {
@@ -141,6 +144,7 @@ async function executeAll(): Promise<void> {
   } finally {
     if (isCurrent(token, connectionId)) {
       if (changedSchema) emit("schema-changed");
+      if (executed) emit("rows-changed");
       running.value = false;
     }
   }
@@ -159,6 +163,7 @@ async function executeOne(sql: string): Promise<void> {
     const response = await executeSql({ connectionId, sql, maxRows: 100 });
     if (!isCurrent(token, connectionId)) return;
     result.value = response;
+    emit("rows-changed");
     status.value = "Statement completed.";
     if (response.schemaChanged) emit("schema-changed");
   } catch (cause) {

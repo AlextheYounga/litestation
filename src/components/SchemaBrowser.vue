@@ -1,14 +1,38 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, ref, watch } from "vue";
 import { Table2, Eye, Zap } from "@lucide/vue";
 import type { DatabaseSchema, SchemaItem } from "../types/database";
+import { countTableRows } from "../services/database";
 
 const props = defineProps<{
   schema: DatabaseSchema;
+  connectionId: number;
+  countRevision?: number;
   selectedTable?: string | null;
   disabled?: boolean;
 }>();
 const emit = defineEmits<{ selectTable: [name: string] }>();
+const rowCounts = ref(new Map<string, string>());
+
+watch(
+  () => [props.connectionId, props.schema.tables, props.countRevision] as const,
+  async ([connectionId, tables], _, onCleanup) => {
+    let current = true;
+    onCleanup(() => { current = false; });
+    rowCounts.value = new Map();
+    for (const table of tables) {
+      if (!current) return;
+      try {
+        const value = await countTableRows({ connectionId, tableName: table.name });
+        if (!current) return;
+        rowCounts.value.set(table.name, BigInt(value).toLocaleString());
+      } catch {
+        // A count can fail independently of browsing the rest of the schema.
+      }
+    }
+  },
+  { immediate: true },
+);
 
 const groups: Array<{
   key: keyof DatabaseSchema;
@@ -66,12 +90,13 @@ function itemLabel(item: SchemaItem): string {
                 v-if="group.key === 'tables'"
                 type="button"
                 :disabled="disabled"
-                class="w-full truncate rounded-md px-3 py-1.5 text-left text-xs transition hover:bg-white/5 hover:text-slate-200 disabled:hover:bg-transparent"
+                class="flex w-full items-center gap-2 rounded-md px-3 py-1.5 text-left text-xs transition hover:bg-white/5 hover:text-slate-200 disabled:hover:bg-transparent"
                 :class="selectedTable === item.name ? 'bg-accent/10 text-accent' : 'text-slate-400'"
                 :title="item.name"
                 @click="emit('selectTable', item.name)"
               >
-                {{ itemLabel(item) }}
+                <span class="min-w-0 flex-1 truncate">{{ itemLabel(item) }}</span>
+                <span v-if="rowCounts.has(item.name)" class="shrink-0 text-slate-600" :aria-label="`${rowCounts.get(item.name)} rows`">{{ rowCounts.get(item.name) }}</span>
               </button>
               <span
                 v-else

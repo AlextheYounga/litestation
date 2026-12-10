@@ -21,9 +21,9 @@ use tauri::{Emitter, Manager};
 use tauri_plugin_cli::CliExt;
 
 pub use commands::{
-    browse_table, close_database, delete_row, execute_sql, export_rows, export_sql_dump, get_table_metadata,
-    import_sql_dump, import_sqlite_file, insert_row, open_local_database, refresh_schema, take_pending_database_paths,
-    update_row,
+    browse_table, close_database, count_table_rows, delete_row, execute_sql, export_rows, export_sql_dump,
+    get_table_metadata, import_sql_dump, import_sqlite_file, insert_row, open_local_database, refresh_schema,
+    take_pending_database_paths, update_row,
 };
 use launch::{database_paths, LaunchPathState, PATHS_AVAILABLE_EVENT};
 pub use state::DatabaseState;
@@ -70,6 +70,7 @@ pub fn run() {
             close_database,
             take_pending_database_paths,
             execute_sql,
+            count_table_rows,
             get_table_metadata,
             browse_table,
             refresh_schema,

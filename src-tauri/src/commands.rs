@@ -1,6 +1,8 @@
+use rusqlite::{Connection, OpenFlags};
+use tauri::async_runtime::spawn_blocking;
 use tauri::State;
 
-use crate::error::BackendError;
+use crate::error::{BackendError, COUNT_FAILED, DATABASE_OPEN_FAILED};
 use crate::launch::LaunchPathState;
 use crate::model::{
     BrowseTableRequest, BrowseTableResponse, DatabaseSchema, DeleteRowRequest, ExecuteSqlRequest, ExecuteSqlResponse,
@@ -41,6 +43,18 @@ pub fn execute_sql(
     request: ExecuteSqlRequest,
 ) -> Result<ExecuteSqlResponse, BackendError> {
     state.with_database(request.connection_id, |connection| query::execute(connection, &request))
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub async fn count_table_rows(state: State<'_, DatabaseState>, request: TableRequest) -> Result<String, BackendError> {
+    let path = state.path(request.connection_id)?;
+    spawn_blocking(move || {
+        let connection = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)
+            .map_err(|error| BackendError::database(DATABASE_OPEN_FAILED, &error))?;
+        table::count_rows(&connection, &request.table_name)
+    })
+    .await
+    .map_err(|error| BackendError::new(COUNT_FAILED, format!("Row count task failed: {error}")))?
 }
 
 #[tauri::command(rename_all = "camelCase")]

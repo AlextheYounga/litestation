@@ -44,6 +44,7 @@ let openGeneration = 0,
  stopLaunchPathListener: (() => void) | null = null,
  launchPathWork = Promise.resolve(),
  openPathWork = Promise.resolve();
+const rowCountRevision = ref(0);
 
 const connection = computed(() => activeSession.value?.connection ?? null),
  hasConnection = computed(() => sessions.value.length > 0),
@@ -332,6 +333,8 @@ async function updateSchema(connectionId = activeConnectionId.value): Promise<vo
           <SchemaBrowser
             v-if="connection"
             :schema="connection.schema"
+            :connection-id="connection.id"
+            :count-revision="rowCountRevision"
             :selected-table="selectedTable"
             :disabled="controlsDisabled"
             @select-table="selectedTable = $event"
@@ -352,6 +355,7 @@ async function updateSchema(connectionId = activeConnectionId.value): Promise<vo
           :table-name="selectedTable"
           :indexes="connection.schema.indexes"
           @busy-change="setWorkspaceBusy(connection.id, $event)"
+          @rows-changed="rowCountRevision++"
         />
         <SqlWorkspace
           v-else-if="connection"
@@ -359,6 +363,7 @@ async function updateSchema(connectionId = activeConnectionId.value): Promise<vo
           :connection-id="connection.id"
           v-model="sqlSource"
           @schema-changed="updateSchema(connection.id)"
+          @rows-changed="rowCountRevision++"
           @busy-change="setWorkspaceBusy(connection.id, $event)"
         />
       </section>

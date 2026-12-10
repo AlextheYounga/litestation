@@ -67,6 +67,12 @@ export function getTableMetadata(request: {
 }): Promise<TableMetadata> {
   return invoke("get_table_metadata", { request });
 }
+export function countTableRows(request: {
+  connectionId: number;
+  tableName: string;
+}): Promise<string> {
+  return invoke("count_table_rows", { request });
+}
 export function browseTable(request: {
   connectionId: number;
   tableName: string;
