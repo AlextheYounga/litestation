@@ -3,7 +3,7 @@
 
 use std::env;
 #[cfg(target_os = "linux")]
-use std::{io, path::Path, process};
+use std::{ffi::OsString, io, os::unix::process::CommandExt, path::Path, process};
 
 fn main() {
     if handle_terminal_request() {
@@ -11,8 +11,8 @@ fn main() {
     }
 
     #[cfg(target_os = "linux")]
-    if let Err(error) = restore_appimage_working_directory() {
-        eprintln!("Could not restore the AppImage working directory: {error}");
+    if let Err(error) = resolve_appimage_arguments() {
+        eprintln!("Could not resolve AppImage database paths: {error}");
         process::exit(1);
     }
 
@@ -27,17 +27,52 @@ fn main() {
 }
 
 #[cfg(target_os = "linux")]
-fn restore_appimage_working_directory() -> io::Result<()> {
-    if env::var_os("APPIMAGE").is_some() {
-        // The AppImage's Bash launcher sets PWD before linuxdeploy changes into AppDir/usr.
-        if let Some(directory) = env::var_os("PWD") {
-            let directory = Path::new(&directory);
-            if directory.is_absolute() {
-                env::set_current_dir(directory)?;
-            }
-        }
+fn resolve_appimage_arguments() -> io::Result<()> {
+    if env::var_os("APPIMAGE").is_none() {
+        return Ok(());
     }
-    Ok(())
+
+    // Bash preserves the caller's PWD before linuxdeploy changes into AppDir/usr.
+    let Some(directory) = env::var_os("PWD") else {
+        return Ok(());
+    };
+    let directory = Path::new(&directory);
+    if !directory.is_absolute() {
+        return Ok(());
+    }
+
+    let arguments: Vec<OsString> = env::args_os().skip(1).collect();
+    let resolved = absolute_database_arguments(&arguments, directory);
+    if resolved == arguments {
+        return Ok(());
+    }
+
+    // The single-instance plugin forwards process arguments, so restart with the
+    // resolved paths while retaining the working directory required by WebKit.
+    Err(process::Command::new(env::current_exe()?).args(resolved).exec())
+}
+
+#[cfg(target_os = "linux")]
+fn absolute_database_arguments(arguments: &[OsString], directory: &Path) -> Vec<OsString> {
+    let mut options_ended = false;
+    arguments
+        .iter()
+        .map(|argument| {
+            if !options_ended && argument == "--" {
+                options_ended = true;
+                return argument.clone();
+            }
+            if !options_ended && argument.to_string_lossy().starts_with('-') {
+                return argument.clone();
+            }
+            let path = Path::new(argument);
+            if path.is_absolute() {
+                argument.clone()
+            } else {
+                directory.join(path).into_os_string()
+            }
+        })
+        .collect()
 }
 
 fn handle_terminal_request() -> bool {
@@ -63,49 +98,31 @@ fn handle_terminal_request() -> bool {
 
 #[cfg(all(test, target_os = "linux"))]
 mod tests {
-    use std::env;
-    use std::error::Error;
+    use std::ffi::OsString;
     use std::path::Path;
-    use std::process::Command;
 
-    use super::restore_appimage_working_directory;
+    use super::absolute_database_arguments;
 
     #[test]
-    fn appimage_restores_the_invoking_directory_before_startup() -> Result<(), Box<dyn Error>> {
-        if env::var_os("LITESTATION_TEST_APPIMAGE_CWD").is_some() {
-            restore_appimage_working_directory()?;
-            assert_eq!(env::current_dir()?, Path::new("/"));
-            return Ok(());
-        }
+    fn appimage_resolves_relative_database_arguments_from_the_invoking_directory() {
+        let arguments = [".data/database.sqlite", "/other/database.sqlite", "with spaces.db"].map(OsString::from);
+        let resolved = absolute_database_arguments(&arguments, Path::new("/home/user/project"));
 
-        let status = Command::new(env::current_exe()?)
-            .args(["--exact", "tests::appimage_restores_the_invoking_directory_before_startup"])
-            .env("LITESTATION_TEST_APPIMAGE_CWD", "1")
-            .env("APPIMAGE", "/example/LiteStation.AppImage")
-            .env("PWD", "/")
-            .current_dir(env::temp_dir())
-            .status()?;
-        assert!(status.success());
-        Ok(())
+        assert_eq!(
+            resolved,
+            ["/home/user/project/.data/database.sqlite", "/other/database.sqlite", "/home/user/project/with spaces.db"]
+                .map(OsString::from)
+        );
+        assert_eq!(absolute_database_arguments(&resolved, Path::new("/home/user/project")), resolved);
     }
 
     #[test]
-    fn non_appimage_launch_does_not_use_pwd() -> Result<(), Box<dyn Error>> {
-        if env::var_os("LITESTATION_TEST_NORMAL_CWD").is_some() {
-            let original = env::current_dir()?;
-            restore_appimage_working_directory()?;
-            assert_eq!(env::current_dir()?, original);
-            return Ok(());
-        }
+    fn appimage_preserves_options_and_resolves_paths_after_option_separator() {
+        let arguments = ["--unknown", "--", "-database.sqlite"].map(OsString::from);
 
-        let status = Command::new(env::current_exe()?)
-            .args(["--exact", "tests::non_appimage_launch_does_not_use_pwd"])
-            .env("LITESTATION_TEST_NORMAL_CWD", "1")
-            .env_remove("APPIMAGE")
-            .env("PWD", "/")
-            .current_dir(env::temp_dir())
-            .status()?;
-        assert!(status.success());
-        Ok(())
+        assert_eq!(
+            absolute_database_arguments(&arguments, Path::new("/home/user")),
+            ["--unknown", "--", "/home/user/-database.sqlite"].map(OsString::from)
+        );
     }
 }
